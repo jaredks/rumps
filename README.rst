@@ -192,6 +192,9 @@ Works Made With rumps
 `bundle-checker - jeffgodwyll
 <https://github.com/jeffgodwyll/bundle-checker/>`_
 
+`Bunch of Tools - canepan
+<https://github.com/canepan/bot/>`_
+
 `c1t1 - e9t
 <https://github.com/e9t/c1t1/>`_
 
