@@ -141,6 +141,9 @@ License
 Works Made With rumps
 ---------------------
 
+`InfiniDesk for macOS - Ben Shirt-Ediss
+<https://infinidesk.app>`_
+
 `20twenty20 - eohomegrownapps
 <https://github.com/eohomegrownapps/20twenty20/>`_
 
