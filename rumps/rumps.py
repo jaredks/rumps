@@ -295,6 +295,8 @@ class Menu(ListDict):
 
     def __init__(self):
         self._counts = {}
+        # Items with the same title share a lookup key but remain separately clickable.
+        self._items_by_native = {}
         if not hasattr(self, '_menu'):
             self._menu = NSMenu.alloc().init()
         super(Menu, self).__init__()
@@ -303,6 +305,7 @@ class Menu(ListDict):
         if key not in self:
             key, value = self._process_new_menuitem(key, value)
             self._menu.addItem_(value._menuitem)
+            self._items_by_native[value._menuitem] = value
             if isinstance(value, SliderMenuItem):
                 self._set_subview_dimensions(self, value)
             super(Menu, self).__setitem__(key, value)
@@ -310,6 +313,7 @@ class Menu(ListDict):
     def __delitem__(self, key):
         value = self[key]
         self._menu.removeItem_(value._menuitem)
+        del self._items_by_native[value._menuitem]
         super(Menu, self).__delitem__(key)
 
     def add(self, menuitem):
@@ -321,6 +325,7 @@ class Menu(ListDict):
     def clear(self):
         """Remove all `MenuItem` objects from within the menu of this `MenuItem`."""
         self._menu.removeAllItems()
+        self._items_by_native.clear()
         super(Menu, self).clear()
 
     def copy(self):
@@ -420,6 +425,7 @@ class Menu(ListDict):
         existing_menuitem = self[existing_key]
         index = self._menu.indexOfItem_(existing_menuitem._menuitem)
         self._menu.insertItem_atIndex_(menuitem._menuitem, index + pos)
+        self._items_by_native[menuitem._menuitem] = menuitem
         if isinstance(menuitem, SliderMenuItem):
             self._set_subview_dimensions(self, menuitem)
 
@@ -447,6 +453,16 @@ class Menu(ListDict):
                  'creation may not be desired '.format(repr(key), repr(value.title)))
 
         return key, value
+
+
+def _set_menu_callback(item, sender, callback):
+    item._callback = callback
+    if callback is None:
+        NSApp._items_by_sender.pop(sender, None)
+        sender.setAction_(None)
+    else:
+        NSApp._items_by_sender[sender] = item
+        sender.setAction_('callback:')
 
 
 class MenuItem(Menu):
@@ -636,8 +652,7 @@ class MenuItem(Menu):
         _internal.require_string_or_none(key)
         if key is not None:
             self._menuitem.setKeyEquivalent_(key)
-        NSApp._ns_to_py_and_callback[self._menuitem] = self, callback
-        self._menuitem.setAction_('callback:' if callback is not None else None)
+        _set_menu_callback(self, self._menuitem, callback)
 
     @property
     def callback(self):
@@ -646,7 +661,7 @@ class MenuItem(Menu):
         .. versionadded:: 0.2.0
 
         """
-        return NSApp._ns_to_py_and_callback[self._menuitem][1]
+        return self._callback
 
     @property
     def key(self):
@@ -696,12 +711,11 @@ class SliderMenuItem(object):
 
         :param callback: the function to be called when the user drags the marker on the slider.
         """
-        NSApp._ns_to_py_and_callback[self._slider] = self, callback
-        self._slider.setAction_('callback:' if callback is not None else None)
+        _set_menu_callback(self, self._slider, callback)
 
     @property
     def callback(self):
-        return NSApp._ns_to_py_and_callback[self._slider][1]
+        return self._callback
 
     @property
     def value(self):
@@ -764,12 +778,11 @@ class TextFieldMenuItem(object):
 
         :param callback: the function to be called when the user edits the text field.
         """
-        NSApp._ns_to_py_and_callback[self._textfield] = self, callback
-        self._textfield.setAction_('callback:' if callback is not None else None)
+        _set_menu_callback(self, self._textfield, callback)
 
     @property
     def callback(self):
-        return NSApp._ns_to_py_and_callback[self._textfield][1]
+        return self._callback
 
     @property
     def value(self):
@@ -1070,7 +1083,8 @@ class Response(object):
 class NSApp(NSObject):
     """Objective-C delegate class for NSApplication. Don't instantiate - use App instead."""
 
-    _ns_to_py_and_callback = {}
+    # Menus and callers own the items. Dispatch must not keep discarded items alive.
+    _items_by_sender = weakref.WeakValueDictionary()
 
     def userNotificationCenter_didActivateNotification_(self, notification_center, notification):
         notifications._clicked(notification_center, notification)
@@ -1136,11 +1150,13 @@ class NSApp(NSObject):
         events.before_quit.emit()
 
     @classmethod
-    def callback_(cls, nsmenuitem):
-        self, callback = cls._ns_to_py_and_callback[nsmenuitem]
-        _log(self)
+    def callback_(cls, sender):
+        item = cls._items_by_sender.get(sender)
+        if item is None:
+            return
+        _log(item)
         try:
-            return _internal.call_as_function_or_method(callback, self)
+            return _internal.call_as_function_or_method(item.callback, item)
         except Exception:
             traceback.print_exc()
 
