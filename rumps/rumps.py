@@ -323,6 +323,13 @@ class Menu(ListDict):
         self._menu.removeAllItems()
         super(Menu, self).clear()
 
+    def popitem(self, last=True):
+        """Remove and return the last (key, item) pair, or the first if `last` is False."""
+        if not self:
+            raise KeyError('dictionary is empty')
+        key = next(reversed(self) if last else iter(self))
+        return key, self.pop(key)
+
     def copy(self):
         raise NotImplementedError
 
